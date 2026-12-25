@@ -123,51 +123,85 @@ def fig1_audit_ablation():
 
 
 def fig2_quadrature_law():
-    svg = SVG(760, 400, "Universal Quadrature-Sum Law: J_c(L+S) vs sqrt(J_c(L)^2 + J_c(S)^2)")
+    svg = SVG(760, 400, "Approximate v_c-Dependent Quadrature Combination (cf. Matsushita & Kiuchi 2018)")
     x0, y0, pw, ph = 72, 58, 355, 290
     tx, ty = draw_axes(svg, x0, y0, pw, ph, 0.04, 0.18, 0.04, 0.18,
                        [0.05, 0.08, 0.11, 0.14, 0.17], [0.05, 0.08, 0.11, 0.14, 0.17],
-                       "Predicted Quadrature J_c^quad = sqrt(J_c(L)^2 + J_c(S)^2)", "Measured Mixed J_c(L+S)", xfmt="{:.2f}", yfmt="{:.2f}")
+                       "Quadrature Baseline sqrt(J_c(L)^2 + J_c(S)^2)", "Measured Mixed J_c(L+S) (v_c = 0.01)", xfmt="{:.2f}", yfmt="{:.2f}")
     svg.line(tx(0.04), ty(0.04), tx(0.18), ty(0.18), color="#111827", w=1.5, dash="5,4")
-    svg.text(tx(0.145), ty(0.160), "y = x (exact quadrature)", size=9.5, anchor="middle", color="#111827")
+    svg.text(tx(0.142), ty(0.162), "y = x (quadrature baseline)", size=9.2, anchor="middle", color="#111827")
 
     jL = RUNS["g2_L200_only"]["summary"]["jc_vc1"]["mean"]
+    sL = RUNS["g2_L200_only"]["summary"]["jc_vc1"]["se"]
+    jL2 = RUNS["g2_L200_only"]["summary"]["jc_vc2"]["mean"]
+    sL2 = RUNS["g2_L200_only"]["summary"]["jc_vc2"]["se"]
     colors = {15: "#0284c7", 23: "#2563eb", 31: "#7c3aed", 45: "#dc2626"}
     pts_g = []
+    pts_v2 = []
     for A in [15, 23, 31, 45]:
         for ns in [100, 200, 300, 500, 800]:
             jS = RUNS[f"g2_Sonly_ns{ns}_A{A}"]["summary"]["jc_vc1"]["mean"]
+            sS = RUNS[f"g2_Sonly_ns{ns}_A{A}"]["summary"]["jc_vc1"]["se"]
             jM = RUNS[f"g2_mix_ns{ns}_A{A}"]["summary"]["jc_vc1"]["mean"]
+            sM = RUNS[f"g2_mix_ns{ns}_A{A}"]["summary"]["jc_vc1"]["se"]
             q = math.hypot(jL, jS)
+            sq = math.hypot(jL * sL, jS * sS) / q
+            rq = jM / q
+            srq = rq * math.hypot(sM / jM, sq / q)
             svg.circle(tx(q), ty(jM), 4.2, fill=colors[A])
-            pts_g.append((q, jM, jL + jS, "Gauss"))
+            pts_g.append((q, jM, jL + jS, srq, "Gauss"))
+            jS2 = RUNS[f"g2_Sonly_ns{ns}_A{A}"]["summary"]["jc_vc2"]["mean"]
+            sS2 = RUNS[f"g2_Sonly_ns{ns}_A{A}"]["summary"]["jc_vc2"]["se"]
+            jM2 = RUNS[f"g2_mix_ns{ns}_A{A}"]["summary"]["jc_vc2"]["mean"]
+            sM2 = RUNS[f"g2_mix_ns{ns}_A{A}"]["summary"]["jc_vc2"]["se"]
+            q2 = math.hypot(jL2, jS2)
+            sq2 = math.hypot(jL2 * sL2, jS2 * sS2) / q2
+            rq2 = jM2 / q2
+            srq2 = rq2 * math.hypot(sM2 / jM2, sq2 / q2)
+            pts_v2.append((q2, jM2, jL2 + jS2, srq2))
     for ns in [100, 300]:
         jS = RUNS[f"g2_fixU0_L0_S{ns}"]["summary"]["jc_vc1"]["mean"]
+        sS = RUNS[f"g2_fixU0_L0_S{ns}"]["summary"]["jc_vc1"]["se"]
         jM = RUNS[f"g2_fixU0_L200_S{ns}"]["summary"]["jc_vc1"]["mean"]
+        sM = RUNS[f"g2_fixU0_L200_S{ns}"]["summary"]["jc_vc1"]["se"]
         q = math.hypot(jL, jS)
+        sq = math.hypot(jL * sL, jS * sS) / q
+        srq = (jM / q) * math.hypot(sM / jM, sq / q)
         svg.rect(tx(q) - 4, ty(jM) - 4, 8, 8, fill="#059669", stroke="#ffffff", sw=0.8)
-        pts_g.append((q, jM, jL + jS, "fixU0"))
+        pts_g.append((q, jM, jL + jS, srq, "fixU0"))
     jLl = RUNS["g2_lorentz_L200_S0_A23"]["summary"]["jc_vc1"]["mean"]
+    sLl = RUNS["g2_lorentz_L200_S0_A23"]["summary"]["jc_vc1"]["se"]
     for A in [23, 31]:
         jS = RUNS[f"g2_lorentz_L0_S300_A{A}"]["summary"]["jc_vc1"]["mean"]
+        sS = RUNS[f"g2_lorentz_L0_S300_A{A}"]["summary"]["jc_vc1"]["se"]
         jM = RUNS[f"g2_lorentz_L200_S300_A{A}"]["summary"]["jc_vc1"]["mean"]
+        sM = RUNS[f"g2_lorentz_L200_S300_A{A}"]["summary"]["jc_vc1"]["se"]
         q = math.hypot(jLl, jS)
+        sq = math.hypot(jLl * sLl, jS * sS) / q
+        srq = (jM / q) * math.hypot(sM / jM, sq / q)
         svg.rect(tx(q) - 4, ty(jM) - 4, 8, 8, fill="#d97706", stroke="#ffffff", sw=0.8)
-        pts_g.append((q, jM, jLl + jS, "Lor"))
+        pts_g.append((q, jM, jLl + jS, srq, "Lor"))
 
-    # Panel B: Compare M/Quad vs M/Lin histograms / ordered scatter
+    # Panel B: Compare M/Quad (vc=0.01 and vc=0.003) with ±1 combined SE vs M/Lin (vc=0.01)
     x1, y1, pw1, ph1 = 485, 58, 250, 290
-    tx1, ty1 = draw_axes(svg, x1, y1, pw1, ph1, 0.04, 0.22, 0.65, 1.15,
-                         [0.05, 0.10, 0.15, 0.20], [0.70, 0.80, 0.90, 1.00, 1.10],
+    tx1, ty1 = draw_axes(svg, x1, y1, pw1, ph1, 0.04, 0.22, 0.65, 1.33,
+                         [0.05, 0.10, 0.15, 0.20], [0.70, 0.80, 0.90, 1.00, 1.10, 1.20, 1.30],
                          "J_c(L) + J_c(S) (linear sum)", "Additivity Ratio", xfmt="{:.2f}", yfmt="{:.2f}")
     svg.line(x1, ty1(1.0), x1 + pw1, ty1(1.0), color="#111827", w=1.4, dash="5,4")
-    svg.text(x1 + pw1 / 2, y1 - 8, "(b) Mixed / Quad vs Mixed / Linear", size=12, weight="bold")
-    svg.text(x0 + pw / 2, y0 - 8, "(a) Quadrature Parity Across Landscapes", size=12, weight="bold")
-    for q, jM, lin, kind in pts_g:
-        svg.circle(tx1(lin), ty1(jM / q), 3.6, fill="#2563eb")
-        svg.circle(tx1(lin), ty1(jM / lin), 3.6, fill="#dc2626")
-    svg.circle(x1 + 16, ty1(1.11), 4.0, fill="#2563eb"); svg.text(x1 + 25, ty1(1.11) + 3.5, "J_c(L+S) / Quad (mean 1.029)", size=9.5, anchor="start")
-    svg.circle(x1 + 16, ty1(1.07), 4.0, fill="#dc2626"); svg.text(x1 + 25, ty1(1.07) + 3.5, "J_c(L+S) / Lin (mean 0.755)", size=9.5, anchor="start")
+    svg.text(x1 + pw1 / 2, y1 - 8, "(b) v_c-Dependent Deviation vs Quad & Lin", size=11.5, weight="bold")
+    svg.text(x0 + pw / 2, y0 - 8, "(a) Quadrature Baseline Comparison (v_c = 0.01)", size=11.5, weight="bold")
+    for q2, jM2, lin2, srq2 in pts_v2:
+        rq2 = jM2 / q2
+        svg.line(tx1(lin2), ty1(rq2 - srq2), tx1(lin2), ty1(rq2 + srq2), color="#059669", w=0.9)
+        svg.circle(tx1(lin2), ty1(rq2), 3.3, fill="#059669")
+    for q, jM, lin, srq, kind in pts_g:
+        rq = jM / q
+        svg.line(tx1(lin), ty1(rq - srq), tx1(lin), ty1(rq + srq), color="#2563eb", w=0.9)
+        svg.circle(tx1(lin), ty1(rq), 3.3, fill="#2563eb")
+        svg.circle(tx1(lin), ty1(jM / lin), 3.3, fill="#dc2626")
+    svg.circle(x1 + 14, ty1(1.298), 3.6, fill="#059669"); svg.text(x1 + 22, ty1(1.298) + 3.0, "M/Q vc=0.003 (1.102; 20/20 >2 SE)", size=8.6, anchor="start")
+    svg.circle(x1 + 14, ty1(1.262), 3.6, fill="#2563eb"); svg.text(x1 + 22, ty1(1.262) + 3.0, "M/Q vc=0.01 (1.029; 12/20 >2 SE)", size=8.6, anchor="start")
+    svg.circle(x1 + 14, ty1(1.226), 3.6, fill="#dc2626"); svg.text(x1 + 22, ty1(1.226) + 3.0, "M/Lin vc=0.01 (mean 0.755)", size=8.6, anchor="start")
     # Legend in panel A
     for k, (lab, col, sq) in enumerate([
         ("Gauss A=0.15", "#0284c7", 0), ("Gauss A=0.23", "#2563eb", 0),

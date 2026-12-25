@@ -1,4 +1,9 @@
 {
+  "archive/results_0.json": "cc88d9bc1a7cc702c4831a90717a08e69d96bc7a89ca4a4787c984065c3a408e",
+  "archive/results_1.json": "81280a7711f42b2ccc1c64327ac3ba418beda5dddb5a95d405e1da147ad652f6",
+  "archive/results_2.json": "a51efcafc8c11dd1793f269433cf186ee7a68295be68dab0ebcedda431859b79",
+  "archive/results_3.json": "f1da1d51f175c53d73cd7b372f828e3ddd4115563dbf4bdc2d7892b7272796b2",
+  "archive/solve.cpp": "af94f81234a916395d8bdd66b11a7e0496d6cf30611d9e6bee5b8c1976658e7a",
   "archive_summary.json": "f70bfa8a1238d941b1e380871be0cb5cc35e54e43398a23f75898676386dd05d",
   "campaign_summary.json.gz": "63fbe36bc1368245d865dba12ed5a9f750427724586dc7073a4843bac736e095",
   "vortex_fixed.cpp": "ad0b43f3f47c3784c611cc6589b6f62cedfee8ca8a85c7323162690a9de44571"

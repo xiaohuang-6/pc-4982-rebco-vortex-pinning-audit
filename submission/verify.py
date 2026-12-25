@@ -9,6 +9,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("PC4982_DATA_DIR", os.path.join(HERE, "data"))
+ARCHIVE_DIR = os.environ.get("PC4982_ARCHIVE_DIR", os.path.join(HERE, "archive"))
 CODE_PATH = os.environ.get("PC4982_CODE_PATH", os.path.join(HERE, "vortex_fixed.cpp"))
 HASH_PATH = os.environ.get("PC4982_HASH_PATH", os.path.join(DATA_DIR, "sha256_manifest.json"))
 
@@ -50,6 +51,47 @@ def mean(vals):
     return sum(vals) / len(vals)
 
 
+def quad_ratio(jL, sL, jS, sS, jM, sM):
+    q = math.hypot(jL, jS)
+    sq = math.hypot(jL * sL, jS * sS) / q
+    rq = jM / q
+    srq = rq * math.hypot(sM / jM, sq / q)
+    z = (rq - 1.0) / srq
+    return q, rq, srq, z, jM / (jL + jS)
+
+
+def quad_grid_stats(runs, key):
+    jL = runs["g2_L200_only"]["summary"][key]["mean"]
+    sL = runs["g2_L200_only"]["summary"][key]["se"]
+    rows = []
+    for A in [15, 23, 31, 45]:
+        for ns in [100, 200, 300, 500, 800]:
+            jS = runs[f"g2_Sonly_ns{ns}_A{A}"]["summary"][key]["mean"]
+            sS = runs[f"g2_Sonly_ns{ns}_A{A}"]["summary"][key]["se"]
+            jM = runs[f"g2_mix_ns{ns}_A{A}"]["summary"][key]["mean"]
+            sM = runs[f"g2_mix_ns{ns}_A{A}"]["summary"][key]["se"]
+            rows.append((A, ns) + quad_ratio(jL, sL, jS, sS, jM, sM))
+    rqs = [r[3] for r in rows]
+    zs = [r[5] for r in rows]
+    rls = [r[6] for r in rows]
+    m_rq = mean(rqs)
+    sd_rq = math.sqrt(sum((x - m_rq) ** 2 for x in rqs) / (len(rqs) - 1))
+    se_rq = sd_rq / math.sqrt(len(rqs))
+    return {
+        "rows": rows,
+        "min_rq": min(rqs),
+        "max_rq": max(rqs),
+        "mean_rq": m_rq,
+        "sd_rq": sd_rq,
+        "se_rq": se_rq,
+        "n_gt2": sum(1 for z in zs if z > 2.0),
+        "n_ltm2": sum(1 for z in zs if z < -2.0),
+        "chi2": sum(z * z for z in zs),
+        "mean_rl": mean(rls),
+        "max_rl": max(rls),
+    }
+
+
 def main():
     checks = []
 
@@ -70,6 +112,15 @@ def main():
     check("sha256_vortex_fixed_cpp", code_sha == manifest["vortex_fixed.cpp"], f"{code_sha[:16]}...")
     check("sha256_campaign_summary_gz", gz_sha == manifest["campaign_summary.json.gz"], f"{gz_sha[:16]}...")
     check("sha256_archive_summary_json", arch_sha == manifest["archive_summary.json"], f"{arch_sha[:16]}...")
+    arch_cpp_path = os.path.join(ARCHIVE_DIR, "solve.cpp")
+    arch_cpp_sha = sha256_file(arch_cpp_path)
+    check("sha256_archive_solve_cpp", arch_cpp_sha == manifest["archive/solve.cpp"], f"{arch_cpp_sha[:16]}...")
+    raw_arch_shas = {}
+    for sh in range(4):
+        rp = os.path.join(ARCHIVE_DIR, f"results_{sh}.json")
+        rsha = sha256_file(rp)
+        raw_arch_shas[str(sh)] = rsha
+        check(f"sha256_archive_results_{sh}_json", rsha == manifest[f"archive/results_{sh}.json"], f"{rsha[:16]}...")
 
     # Load datasets
     with gzip.open(gz_path, "rt", encoding="utf-8") as f:
@@ -98,6 +149,48 @@ def main():
     check("archive_sh0_vs_sh3_onset",
           abs(arch["by_shard"]["0"]["onset_mean"] - 0.07625) < 1e-6 and abs(arch["by_shard"]["3"]["onset_mean"] - 0.09359375) < 1e-6,
           f"sh0={arch['by_shard']['0']['onset_mean']:.5f} sh3={arch['by_shard']['3']['onset_mean']:.5f}")
+
+    # Direct raw audit of archive/solve.cpp + archive/results_0..3.json
+    raw_seeds = set()
+    raw_mismatches = 0
+    raw_tlens = set()
+    raw_min_v = 1e9
+    raw_total = 0
+    raw_shard_ok = (arch_cpp_sha == arch["solve_cpp_sha256"])
+    raw_shards = {}
+    for sh in range(4):
+        d_sh = json.load(open(os.path.join(ARCHIVE_DIR, f"results_{sh}.json"), encoding="utf-8"))
+        reps_sh = d_sh["replicas"]
+        raw_shards[sh] = reps_sh
+        if d_sh["shard"] != sh or len(reps_sh) != 128:
+            raw_shard_ok = False
+        onsets_sh = []
+        for rep in reps_sh:
+            raw_total += 1
+            raw_seeds.add(rep["seed"])
+            tr = rep["transport"]
+            raw_tlens.add(len(tr))
+            calc_onset = -1.0
+            for dr, vv in tr:
+                if vv < raw_min_v:
+                    raw_min_v = vv
+                if calc_onset < 0.0 and vv > 0.01:
+                    calc_onset = dr
+            if calc_onset != rep["onset"]:
+                raw_mismatches += 1
+            onsets_sh.append(rep["onset"])
+        if abs(mean(onsets_sh) - arch["by_shard"][str(sh)]["onset_mean"]) > 1e-12:
+            raw_shard_ok = False
+    raw_parity_ok = all(
+        raw_shards[c["sh"]][c["idx"]]["seed"] == c["seed"] and
+        raw_shards[c["sh"]][c["idx"]]["onset"] == c["onset_arch"]
+        for c in arch["parity_40pt_8cases"]
+    )
+    check("archive_raw_512_audit",
+          raw_shard_ok and raw_parity_ok and raw_total == 512 and len(raw_seeds) == 512
+          and raw_mismatches == 0 and sorted(raw_tlens) == [40]
+          and abs(raw_min_v - arch["min_velocity"]) < 1e-12,
+          f"n={raw_total} unique_seeds={len(raw_seeds)} mismatches={raw_mismatches} min_v={raw_min_v:.8f}")
 
     # 4. Unit checks (Bessel table, Newton 3rd law, FD force-gradient)
     uc = arch["unit_checks"]
@@ -183,28 +276,45 @@ def main():
           (max(fs0) - min(fs0)) / mean(fs0) < 0.025 and (max(fs3) - min(fs3)) / mean(fs3) < 0.025,
           f"sh0_rel={(max(fs0)-min(fs0))/mean(fs0):.4f} sh3_rel={(max(fs3)-min(fs3))/mean(fs3):.4f}")
 
-    # 10. Universal quadrature-sum law across 20 Gaussian + 2 fixed-U0 + 2 Lorentzian + 4 lambda pairs
-    jL = runs["g2_L200_only"]["summary"]["jc_vc1"]["mean"]
-    rq_g, rl_g = [], []
-    for A in [15, 23, 31, 45]:
-        for ns in [100, 200, 300, 500, 800]:
-            jS = runs[f"g2_Sonly_ns{ns}_A{A}"]["summary"]["jc_vc1"]["mean"]
-            jM = runs[f"g2_mix_ns{ns}_A{A}"]["summary"]["jc_vc1"]["mean"]
-            rq_g.append(jM / math.hypot(jL, jS))
-            rl_g.append(jM / (jL + jS))
-    check("quadrature_law_20_gaussian_pairs",
-          0.97 <= min(rq_g) and max(rq_g) <= 1.08 and max(rl_g) < 0.85,
-          f"M/Quad=[{min(rq_g):.4f},{max(rq_g):.4f}] mean={mean(rq_g):.4f}; M/Lin mean={mean(rl_g):.4f}")
+    # 10. Approximate v_c-dependent quadrature combination (cf. Matsushita & Kiuchi 2018, Eq. 1)
+    q1 = quad_grid_stats(runs, "jc_vc1")
+    check("quadrature_approx_vc01_20_pairs",
+          0.97 <= q1["min_rq"] and q1["max_rq"] <= 1.08 and q1["max_rl"] < 0.85
+          and q1["n_gt2"] == 12 and q1["n_ltm2"] == 0,
+          f"M/Quad=[{q1['min_rq']:.4f},{q1['max_rq']:.4f}] mean={q1['mean_rq']:.4f}±{q1['se_rq']:.4f} (SD={q1['sd_rq']:.4f}) n_z>2={q1['n_gt2']}/20 chi2={q1['chi2']:.1f}; M/Lin mean={q1['mean_rl']:.4f}")
 
-    rq_u0 = [runs[f"g2_fixU0_L200_S{ns}"]["summary"]["jc_vc1"]["mean"] /
-             math.hypot(jL, runs[f"g2_fixU0_L0_S{ns}"]["summary"]["jc_vc1"]["mean"]) for ns in [100, 300]]
+    q2 = quad_grid_stats(runs, "jc_vc2")
+    check("quadrature_approx_vc003_20_pairs",
+          1.05 <= q2["min_rq"] and q2["max_rq"] <= 1.18 and q2["mean_rq"] > 1.08
+          and q2["n_gt2"] == 20 and q2["n_ltm2"] == 0,
+          f"M/Quad=[{q2['min_rq']:.4f},{q2['max_rq']:.4f}] mean={q2['mean_rq']:.4f}±{q2['se_rq']:.4f} (SD={q2['sd_rq']:.4f}) n_z>2={q2['n_gt2']}/20 chi2={q2['chi2']:.1f}; M/Lin mean={q2['mean_rl']:.4f}")
+
+    q3 = quad_grid_stats(runs, "jc_vc3")
+    check("quadrature_approx_vc001_20_pairs",
+          0.95 <= q3["min_rq"] and q3["max_rq"] <= 1.20 and q3["n_ltm2"] == 0,
+          f"M/Quad=[{q3['min_rq']:.4f},{q3['max_rq']:.4f}] mean={q3['mean_rq']:.4f}±{q3['se_rq']:.4f} (SD={q3['sd_rq']:.4f}) n_z>2={q3['n_gt2']}/20 chi2={q3['chi2']:.1f}; M/Lin mean={q3['mean_rl']:.4f}")
+
+    jL = runs["g2_L200_only"]["summary"]["jc_vc1"]["mean"]
+    sL = runs["g2_L200_only"]["summary"]["jc_vc1"]["se"]
+    rq_u0 = [quad_ratio(jL, sL,
+                        runs[f"g2_fixU0_L0_S{ns}"]["summary"]["jc_vc1"]["mean"],
+                        runs[f"g2_fixU0_L0_S{ns}"]["summary"]["jc_vc1"]["se"],
+                        runs[f"g2_fixU0_L200_S{ns}"]["summary"]["jc_vc1"]["mean"],
+                        runs[f"g2_fixU0_L200_S{ns}"]["summary"]["jc_vc1"]["se"])[1] for ns in [100, 300]]
     jLl = runs["g2_lorentz_L200_S0_A23"]["summary"]["jc_vc1"]["mean"]
-    rq_lor = [runs[f"g2_lorentz_L200_S300_A{A}"]["summary"]["jc_vc1"]["mean"] /
-              math.hypot(jLl, runs[f"g2_lorentz_L0_S300_A{A}"]["summary"]["jc_vc1"]["mean"]) for A in [23, 31]]
-    rq_lam = [runs[f"g3_lam{l}_mix_A31"]["summary"]["jc_vc1"]["mean"] /
-              math.hypot(runs[f"g3_lam{l}_L200_A31"]["summary"]["jc_vc1"]["mean"],
-                         runs[f"g3_lam{l}_S300_A31"]["summary"]["jc_vc1"]["mean"]) for l in [50, 75, 150, 200]]
-    check("quadrature_law_fixU0_lorentz_lambda",
+    sLl = runs["g2_lorentz_L200_S0_A23"]["summary"]["jc_vc1"]["se"]
+    rq_lor = [quad_ratio(jLl, sLl,
+                         runs[f"g2_lorentz_L0_S300_A{A}"]["summary"]["jc_vc1"]["mean"],
+                         runs[f"g2_lorentz_L0_S300_A{A}"]["summary"]["jc_vc1"]["se"],
+                         runs[f"g2_lorentz_L200_S300_A{A}"]["summary"]["jc_vc1"]["mean"],
+                         runs[f"g2_lorentz_L200_S300_A{A}"]["summary"]["jc_vc1"]["se"])[1] for A in [23, 31]]
+    rq_lam = [quad_ratio(runs[f"g3_lam{l}_L200_A31"]["summary"]["jc_vc1"]["mean"],
+                         runs[f"g3_lam{l}_L200_A31"]["summary"]["jc_vc1"]["se"],
+                         runs[f"g3_lam{l}_S300_A31"]["summary"]["jc_vc1"]["mean"],
+                         runs[f"g3_lam{l}_S300_A31"]["summary"]["jc_vc1"]["se"],
+                         runs[f"g3_lam{l}_mix_A31"]["summary"]["jc_vc1"]["mean"],
+                         runs[f"g3_lam{l}_mix_A31"]["summary"]["jc_vc1"]["se"])[1] for l in [50, 75, 150, 200]]
+    check("quadrature_approx_fixU0_lorentz_lambda",
           all(0.98 <= x <= 1.08 for x in rq_u0 + rq_lor + rq_lam),
           f"fixU0={[round(x,4) for x in rq_u0]} lor={[round(x,4) for x in rq_lor]} lam={[round(x,4) for x in rq_lam]}")
 
@@ -242,18 +352,28 @@ def main():
     check("budget_inversion_Fp_vs_area", fp_L > fp_S * 1.45 and fa_S_fp > fa_L * 1.40 and fa_M_u0 > fa_L * 3.80,
           f"fixFp(L/S)={fp_L/fp_S:.3f} fixArea_Fp(S/L)={fa_S_fp/fa_L:.3f} fixArea_U0(M75/L)={fa_M_u0/fa_L:.3f}")
 
-    # 13. Clean lattice cage stiffness Labusch crossover
+    # 13. Clean lattice cage stiffness Labusch parameter using exact Gaussian max destabilising slope
+    # For U_p(r) = -f0*r_p*exp(-r^2/(2*r_p^2)), max(-U_p''(r)) = 2*exp(-3/2)*f0/r_p at r = sqrt(3)*r_p
+    # (the centre slope U_p''(0) = +f0/r_p is stabilising, not destabilising).
     k_n100 = runs["g3_clean_k_n100"]["diagnostics"]["cage_k_mean"]
-    kap_L = (0.25 / 0.19) / k_n100
-    kap_S15 = (0.15 / 0.08) / k_n100
-    kap_S31 = (0.31 / 0.08) / k_n100
-    check("labusch_crossover_at_B1", kap_L < 1.0 and kap_S15 < 1.0 < kap_S31,
-          f"k_eff={k_n100:.4f} kapL={kap_L:.3f} kapS15={kap_S15:.3f} kapS31={kap_S31:.3f}")
+    k_n100_se = runs["g3_clean_k_n100"]["diagnostics"]["cage_k_se"]
+    labusch_fac = 2.0 * math.exp(-1.5)
+    kap_L = labusch_fac * (0.25 / 0.19) / k_n100
+    kap_S15 = labusch_fac * (0.15 / 0.08) / k_n100
+    kap_S23 = labusch_fac * (0.23 / 0.08) / k_n100
+    kap_S31 = labusch_fac * (0.31 / 0.08) / k_n100
+    kap_S45 = labusch_fac * (0.45 / 0.08) / k_n100
+    kap_S_fixU0 = labusch_fac * ((0.0475 / 0.08) / 0.08) / k_n100
+    check("labusch_subcritical_archive_at_B1",
+          kap_L < kap_S15 < kap_S31 < 1.0 and kap_S45 > 1.0 and kap_S_fixU0 > 1.0
+          and abs(kap_S15 - 0.3507) < 0.005 and abs(kap_S31 - 0.7248) < 0.005,
+          f"k_eff={k_n100:.4f}±{k_n100_se:.4f} fac={labusch_fac:.5f} kapL={kap_L:.3f} kapS15={kap_S15:.3f} kapS23={kap_S23:.3f} kapS31={kap_S31:.3f} (<1); kapS45={kap_S45:.3f} kapS_fixU0={kap_S_fixU0:.3f} (>1)")
 
     passed = sum(1 for _, ok, _ in checks if ok)
     total = len(checks)
     verdict = {
         "alpha_large_only": round(alpha_L, 6),
+        "archive_solve_cpp_sha256": arch_cpp_sha,
         "beta_field_large": round(-bL, 6),
         "beta_field_mix_A31": round(-bM, 6),
         "campaign_summary_gz_sha256": gz_sha,
@@ -261,8 +381,19 @@ def main():
         "checks_total": total,
         "enh_B2p56_A31": round(enh_256, 6),
         "fixArea_U0_L50_S846_ratio": round(fa_M_u0 / fa_L, 6),
-        "m_over_lin_mean_vc01": round(mean(rl_g), 6),
-        "m_over_quad_mean_vc01": round(mean(rq_g), 6),
+        "kapL_B1": round(kap_L, 4),
+        "kapS15_B1": round(kap_S15, 4),
+        "kapS31_B1": round(kap_S31, 4),
+        "kapS45_B1": round(kap_S45, 4),
+        "m_over_lin_mean_vc01": round(q1["mean_rl"], 6),
+        "m_over_quad_max_vc003": round(q2["max_rq"], 6),
+        "m_over_quad_mean_vc001": round(q3["mean_rq"], 6),
+        "m_over_quad_mean_vc003": round(q2["mean_rq"], 6),
+        "m_over_quad_mean_vc01": round(q1["mean_rq"], 6),
+        "m_over_quad_se_vc003": round(q2["se_rq"], 6),
+        "m_over_quad_se_vc01": round(q1["se_rq"], 6),
+        "m_over_quad_vc003_n_gt2se": q2["n_gt2"],
+        "m_over_quad_vc01_n_gt2se": q1["n_gt2"],
         "min_r_min_prod": round(rmin_prod, 6),
         "n_datasets": n_ds,
         "problem": "PC-4982",
