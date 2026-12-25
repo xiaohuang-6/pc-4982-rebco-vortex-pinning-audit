@@ -1,0 +1,33 @@
+[PASS] sha256_vortex_fixed_cpp: ad0b43f3f47c3784...
+[PASS] sha256_campaign_summary_gz: 63fbe36bc1368245...
+[PASS] sha256_archive_summary_json: f70bfa8a1238d941...
+[PASS] bessel_k1_ratio_r1: K1(1)/f_arch(1)=1.6378
+[PASS] bessel_k1_ratio_r3: K1(3)/f_arch(3)=2.4200
+[PASS] bessel_k1_tail_suppression: K1(3)/K1(7.5)=151.4x
+[PASS] archive_replica_count: n_replicas=512 unique_seeds=512
+[PASS] archive_onset_consistency: mismatches=0 transport_lens=[40]
+[PASS] archive_8x40_parity: max_abs_diff_320pts=4.989e-07
+[PASS] archive_sh0_vs_sh3_onset: sh0=0.07625 sh3=0.09359
+[PASS] k1_k0_table_accuracy: K1_rel=1.47e-10 K0_rel=1.43e-10
+[PASS] newton_3rd_law_exact: err=5.39e-15
+[PASS] fd_gradient_force_exact: err=4.24e-08
+[PASS] campaign_size: n_datasets=177 total_new_replicas=3260
+[PASS] zero_unpinned_clipping: neg_total=0 dmax_viol=0
+[PASS] hard_core_vortex_separation: min_r_min_prod=0.4564
+[PASS] washboard_only_free_flow: max|v-d| arch=1.80e-04 exact=7.22e-05
+[PASS] washboard_with_pins_negligible: max|wb08/wb0 - 1|=0.0190
+[PASS] vv_arch_vs_k1_bias: sh0=-0.0682 sh3=-0.0836
+[PASS] vv_k1_rc3_hard_drop: sh0=-0.1629 sh3=-0.1564
+[PASS] vv_k1_cutoff_converged_rc5_75_9: spread_sh0=0.0187 spread_sh3=0.0151
+[PASS] archive_st1000_low_vc_bias: jc(0.001) st1k=0.0232 -> st6k=0.0443 (1.91x)
+[PASS] wb0_step_integrator_convergence: rel_range_sh0=0.0253 sh3=0.0294
+[PASS] init_condition_invariance: rel_range=0.0343
+[PASS] finite_size_invariance_L10_14_20: sh0_rel=0.0212 sh3_rel=0.0161
+[PASS] quadrature_law_20_gaussian_pairs: M/Quad=[0.9829,1.0640] mean=1.0285; M/Lin mean=0.7549
+[PASS] quadrature_law_fixU0_lorentz_lambda: fixU0=[1.0159, 0.9968] lor=[1.0274, 1.0136] lam=[1.0677, 1.0434, 1.0392, 1.055]
+[PASS] scaling_density_large_only: alpha=0.4630 R2=0.99885
+[PASS] scaling_strength_small_only: gamma=[1.1778, 1.1552, 1.1848, 1.1886, 1.2252]
+[PASS] field_sweep_scaling_and_boost: beta_L=0.5672(R2=0.9866) beta_mix31=0.5134(R2=0.9979) enh_B0.25=1.476 enh_B2.56=1.673
+[PASS] budget_inversion_Fp_vs_area: fixFp(L/S)=1.546 fixArea_Fp(S/L)=1.473 fixArea_U0(M75/L)=3.894
+[PASS] labusch_crossover_at_B1: k_eff=2.3859 kapL=0.551 kapS15=0.786 kapS31=1.624
+{"alpha_large_only": 0.463022, "beta_field_large": 0.56725, "beta_field_mix_A31": 0.513356, "campaign_summary_gz_sha256": "63fbe36bc1368245d865dba12ed5a9f750427724586dc7073a4843bac736e095", "checks_passed": 32, "checks_total": 32, "enh_B2p56_A31": 1.673263, "fixArea_U0_L50_S846_ratio": 3.893512, "m_over_lin_mean_vc01": 0.754911, "m_over_quad_mean_vc01": 1.028519, "min_r_min_prod": 0.45641, "n_datasets": 177, "problem": "PC-4982", "status": "PASS", "total_new_replicas": 3260, "vortex_fixed_cpp_sha256": "ad0b43f3f47c3784c611cc6589b6f62cedfee8ca8a85c7323162690a9de44571"}
